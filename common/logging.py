@@ -1,9 +1,3 @@
-# Command Line: from common.logging import setup_logger
-"""
-Description: Centralized system logging utility setup.
-Purpose: Configures consistent log formats with timestamps, log levels, file names, and line numbers.
-Contribution: Provides unified runtime diagnostic output across all project components.
-"""
 import logging
 import sys
 

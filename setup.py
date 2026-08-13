@@ -1,9 +1,3 @@
-# Command Line: pip install -e .
-"""
-Description: Package setup configuration for face_ar_system.
-Purpose: Defines project dependencies and installs the codebase in editable mode.
-Contribution: Allows modular package imports across scripts and test suites.
-"""
 from setuptools import setup, find_packages
 
 setup(
@@ -12,6 +6,8 @@ setup(
     packages=find_packages(),
     install_requires=[
         "numpy",
+        "torch",
+        "transformers>=4.45.0",
         "opencv-python",
         "mediapipe",
         "onnxruntime",

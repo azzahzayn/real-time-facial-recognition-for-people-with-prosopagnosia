@@ -1,9 +1,3 @@
-# Command Line: from common.schemas import FramePacket, BBox, FaceMesh, Embedding, Identity
-"""
-Description: Data transfer objects and core domain schemas.
-Purpose: Defines dataclasses for camera intrinsics, frame packets, bounding boxes, landmarks, 3D point clouds, 3D face meshes, ArcFace vectors, and recognition results.
-Contribution: Standardizes data interfaces passed between capture, detection, embedding, reconstruction, database, and rendering modules.
-"""
 from dataclasses import dataclass, field
 import numpy as np
 from typing import List, Optional
@@ -83,10 +77,17 @@ class Embedding:
     model_version: str
 
 @dataclass
+class DepthEmbedding:
+    vector: np.ndarray  # Compact normalized facial-depth feature vector
+    model_version: str
+    feature_version: str
+
+@dataclass
 class Identity:
     identity_id: str
     name: str
     embeddings: List[Embedding] = field(default_factory=list)
+    depth_embedding: Optional[DepthEmbedding] = None
     metadata: dict = field(default_factory=dict)
 
 @dataclass

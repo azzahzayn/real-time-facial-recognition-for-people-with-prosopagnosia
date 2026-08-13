@@ -8,7 +8,6 @@ import logging
 from common.logging import setup_logger
 from modules.capture.config import CameraConfig
 from modules.capture.webcam_camera import WebcamCamera
-from modules.capture.mock_camera import MockCamera
 from modules.detection.detector import FaceDetector
 from modules.embedding.config import EmbedderConfig
 from modules.embedding.embedder import FaceEmbedder
@@ -19,7 +18,8 @@ from modules.color_projection.projector import ColorProjector
 from modules.pose_generation.renderer import PoseGenerator
 from modules.recognition.pipeline import RecognitionPipeline
 from modules.ar_output.overlay_renderer import OverlayRenderer
-from modules.audio_output import AudioSpeaker, AudioConfig
+from modules.depth.visualization import FeatureDepthStability, colorize_depth, draw_depth_header, draw_feature_overlay
+from modules.depth.feature_embedding import build_depth_embedding
 
 # Set up logging
 logger = setup_logger("face_ar_system", level=logging.INFO)
@@ -29,17 +29,22 @@ def main():
     
     # 1. Initialize camera
     cam_cfg = CameraConfig(width=640, height=480, fps=30)
-    use_mock = False
-    
+
+    # IMPORTANT: this demo must use the real physical webcam.
+    # Do not silently fall back to MockCamera, because that would hide
+    # camera/depth problems and make the demo look like it is working.
+    camera = WebcamCamera(cam_cfg)
     try:
-        camera = WebcamCamera(cam_cfg)
         camera.start()
-        logger.info("Webcam started successfully.")
+        logger.info("Physical webcam opened successfully.")
     except Exception as e:
-        logger.warning(f"Failed to start physical webcam: {e}. Falling back to Mock Camera (Simulation mode).")
-        camera = MockCamera(cam_cfg)
-        camera.start()
-        use_mock = True
+        logger.exception("Could not open the physical webcam.")
+        raise RuntimeError(
+            "Could not open the physical webcam. Check Windows camera permissions, "
+            "close other apps using the camera, and make sure the camera is connected."
+        ) from e
+
+    use_mock = False
 
     # 2. Initialize algorithms and models
     detector = FaceDetector()
@@ -79,10 +84,16 @@ def main():
     
     pipeline = RecognitionPipeline(detector, embedder, repository)
     overlay_renderer = OverlayRenderer(640, 480)
-    speaker = AudioSpeaker(AudioConfig(enabled=True, cooldown_seconds=300.0, announce_unknown=False))
     
-    window_name = "Face AR Recognition & 3D Augmentation Demo"
+    window_name = "Webcam Feed - Facial Feature Depth & Stability"
+    depth_window_name = "Depth Anything V2 - Colorized Depth Map"
     cv2.namedWindow(window_name, cv2.WINDOW_AUTOSIZE)
+    cv2.namedWindow(depth_window_name, cv2.WINDOW_AUTOSIZE)
+
+    # State used by the depth/stability display.
+    depth_stability = FeatureDepthStability(history_size=20)
+    processing_fps = 0.0
+    last_frame_time = time.perf_counter()
 
     print("\n" + "="*70)
     print("                LIVE MULTI-USER WEBCAM INTERACTIVE DEMO")
@@ -107,16 +118,61 @@ def main():
                 break
                 
             rgb_frame = packet.rgb
-            
-            # Live Recognition Path: always run recognition on the frame
+
+            # Live Recognition Path: always run recognition on the frame.
             results = pipeline.process_frame(packet)
-            
-            # Non-blocking audio feedback: read out registered names
-            speaker.process_recognition_results(results)
-            
-            # Render HUD style brackets & labels over frame
-            annotated_rgb = overlay_renderer.render(rgb_frame, results)
-            display_frame = cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR)
+
+            # Update processing FPS. On CPU this reflects the real cost of
+            # Depth Anything + face recognition together.
+            now = time.perf_counter()
+            dt = now - last_frame_time
+            last_frame_time = now
+            if dt > 1e-6:
+                instant_fps = 1.0 / dt
+                processing_fps = instant_fps if processing_fps == 0 else (0.9 * processing_fps + 0.1 * instant_fps)
+
+            # Get the five feature locations for the depth/stability HUD.
+            # The detector's normal 5 points are eyes, nose, and two mouth
+            # corners. For the presentation view we use mouth center + an
+            # estimated chin point at the lower face boundary.
+            det_res_for_depth = detector.detect(rgb_frame)
+            if det_res_for_depth.boxes and det_res_for_depth.landmarks:
+                base_points = det_res_for_depth.landmarks[0].points
+                bbox = det_res_for_depth.boxes[0]
+                mouth_center = (base_points[3] + base_points[4]) / 2.0
+                chin = np.array([
+                    (bbox.xmin + bbox.xmax) / 2.0,
+                    bbox.ymin + 0.90 * (bbox.ymax - bbox.ymin),
+                ], dtype=np.float32)
+                feature_landmarks = np.vstack([
+                    base_points[0], base_points[1], base_points[2], mouth_center, chin
+                ]).astype(np.float32)
+                feature_values = depth_stability.update(packet.depth, feature_landmarks)
+                display_frame = draw_feature_overlay(
+                    rgb_frame, feature_landmarks, feature_values, depth_stability, processing_fps
+                )
+
+                # Keep the existing recognition labels/bounding boxes on top.
+                annotated_rgb = overlay_renderer.render(
+                    cv2.cvtColor(display_frame, cv2.COLOR_BGR2RGB), results
+                )
+                display_frame = cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR)
+            else:
+                depth_stability.reset()
+                annotated_rgb = overlay_renderer.render(rgb_frame, results)
+                display_frame = cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR)
+                cv2.putText(display_frame, "STAGE 5: DEPTH STABILITY | No face detected",
+                            (20, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 255, 255), 1, cv2.LINE_AA)
+
+            # Separate Depth Anything visualization window. The colorization is
+            # only for display; packet.depth remains the numeric depth map.
+            depth_bgr = colorize_depth(packet.depth)
+            if det_res_for_depth.boxes and det_res_for_depth.landmarks:
+                for x, y in feature_landmarks:
+                    cv2.circle(depth_bgr, (int(x), int(y)), 4, (255, 255, 255), -1)
+                    cv2.circle(depth_bgr, (int(x), int(y)), 6, (0, 0, 0), 1)
+            depth_bgr = draw_depth_header(depth_bgr, processing_fps)
+            cv2.imshow(depth_window_name, depth_bgr)
             
             # Determine if there's any unknown face in the frame
             unknown_detected = False
@@ -202,15 +258,25 @@ def main():
                     frontal_emb = embedder.embed(aligned_face)
                     pose_embeddings.append(frontal_emb)
                     pose_labels.append("frontal_highres")
-                    
+
                     mirrored_face = cv2.flip(aligned_face, 1)
                     mirrored_emb = embedder.embed(mirrored_face)
                     pose_embeddings.append(mirrored_emb)
                     pose_labels.append("mirrored_highres")
-                        
-                    # Save identity to database
-                    repository.enroll_identity(identity_id, name, pose_embeddings, pose_labels)
-                    logger.info(f"Successfully registered '{name}' with 3D pose augmentation and high-res profiles!")
+
+                    # Store a depth signature for this identity as well. Unlike the
+                    # raw depth map, this compact feature is normalized for camera
+                    # distance and represents the person's facial depth geometry.
+                    depth_embedding = build_depth_embedding(packet.depth, landmarks, bbox)
+
+                    # Save both modalities to the persistent database.
+                    repository.enroll_identity(
+                        identity_id, name, pose_embeddings, pose_labels, depth_embedding
+                    )
+                    logger.info(
+                        f"Successfully registered '{name}' with {len(pose_embeddings)} face "
+                        "embeddings + 1 depth embedding!"
+                    )
                     
                     # Reset tracker to clear old 'Unknown' label history so recognition updates immediately
                     pipeline.tracker.tracks.clear()
@@ -231,7 +297,6 @@ def main():
                 logger.info("Database reset complete. All identities cleared.")
                 
     finally:
-        speaker.stop()
         camera.stop()
         repository.close()
         cv2.destroyAllWindows()
