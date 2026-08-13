@@ -1,3 +1,9 @@
+# Command Line: from common.schemas import FramePacket, BBox, FaceMesh, Embedding, Identity
+"""
+Description: Data transfer objects and core domain schemas.
+Purpose: Defines dataclasses for camera intrinsics, frame packets, bounding boxes, landmarks, 3D point clouds, 3D face meshes, ArcFace vectors, and recognition results.
+Contribution: Standardizes data interfaces passed between capture, detection, embedding, reconstruction, database, and rendering modules.
+"""
 from dataclasses import dataclass, field
 import numpy as np
 from typing import List, Optional

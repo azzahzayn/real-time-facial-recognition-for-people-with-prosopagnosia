@@ -1,3 +1,9 @@
+# Command Line: from modules.ar_output.overlay_renderer import OverlayRenderer
+"""
+Description: Augmented Reality overlay graphics renderer.
+Purpose: Draws premium HUD-style corner brackets, neon color-coded identity tags, confidence metrics, and background panels over video frames.
+Contribution: Delivers visual assistance tailored for prosopagnosia users in real time.
+"""
 import cv2
 import numpy as np
 from typing import List

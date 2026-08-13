@@ -1,3 +1,9 @@
+# Command Line: from common.event_bus import EventBus
+"""
+Description: Asynchronous Publish-Subscribe (pub/sub) Event Bus.
+Purpose: Allows decoupled communication between image capture, face detection, vector embedding, and AR rendering.
+Contribution: Ensures non-blocking async event dispatching across processing pipelines.
+"""
 import asyncio
 from typing import Callable, Dict, List, Any, Awaitable
 import logging

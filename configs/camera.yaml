@@ -1,3 +1,7 @@
+# Command Line / Specification: Configuration file read by modules.capture.config
+# Description: YAML camera calibration and resolution specification.
+# Purpose: Defines hardware frame dimensions (640x480), FPS (30), focal lengths (fx, fy), and principal point offsets.
+# Contribution: Provides intrinsic camera calibration parameters for 3D point cloud backprojection and face mesh fitting.
 width: 640
 height: 480
 fps: 30

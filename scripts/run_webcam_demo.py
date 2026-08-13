@@ -19,6 +19,7 @@ from modules.color_projection.projector import ColorProjector
 from modules.pose_generation.renderer import PoseGenerator
 from modules.recognition.pipeline import RecognitionPipeline
 from modules.ar_output.overlay_renderer import OverlayRenderer
+from modules.audio_output import AudioSpeaker, AudioConfig
 
 # Set up logging
 logger = setup_logger("face_ar_system", level=logging.INFO)
@@ -78,6 +79,7 @@ def main():
     
     pipeline = RecognitionPipeline(detector, embedder, repository)
     overlay_renderer = OverlayRenderer(640, 480)
+    speaker = AudioSpeaker(AudioConfig(enabled=True, cooldown_seconds=300.0, announce_unknown=False))
     
     window_name = "Face AR Recognition & 3D Augmentation Demo"
     cv2.namedWindow(window_name, cv2.WINDOW_AUTOSIZE)
@@ -108,6 +110,9 @@ def main():
             
             # Live Recognition Path: always run recognition on the frame
             results = pipeline.process_frame(packet)
+            
+            # Non-blocking audio feedback: read out registered names
+            speaker.process_recognition_results(results)
             
             # Render HUD style brackets & labels over frame
             annotated_rgb = overlay_renderer.render(rgb_frame, results)
@@ -226,6 +231,7 @@ def main():
                 logger.info("Database reset complete. All identities cleared.")
                 
     finally:
+        speaker.stop()
         camera.stop()
         repository.close()
         cv2.destroyAllWindows()

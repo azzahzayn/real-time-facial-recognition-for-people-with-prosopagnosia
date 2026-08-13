@@ -1,3 +1,7 @@
+# Command Line: pip install -r requirements.txt
+# Description: Third-party Python package requirements.
+# Purpose: Ensures exact dependency resolution for computer vision, 3D math, and machine learning models.
+# Contribution: Provides standard dependencies required by all system submodules.
 numpy
 opencv-python
 mediapipe
@@ -7,3 +11,4 @@ pydantic
 scipy
 pytest
 pillow
+pyttsx3
